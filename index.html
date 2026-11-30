@@ -295,7 +295,7 @@ function renderLectureList(host,filter){
     tag.innerHTML='<div class="chip"'+(ex?' style="background:#eef0f4;color:#7a8699"':'')+'>'+L.ch+'</div><div class="t"><b>제'+L.ch+'강 '+esc(L.title)+(ex?' <span class="b x" style="vertical-align:1px">시험범위 외</span>':'')+'</b><em>'+esc(L.toc.join(' · '))+'</em></div><div style="color:#9db0cc">▾</div>';
     c.appendChild(tag);
     var body=el('div','body');
-    if(ex) body.appendChild(el('div','exnote','<b>제'+L.ch+'강은 이번 시험 범위에서 빠졌습니다</b>(교수 공지). 내용은 참고용으로 남겨 두되, 집중 퀴즈·10분 자동 팝업·기출 시험범위 필터에서는 뺐습니다.'));
+    if(ex) body.appendChild(el('div','exnote','<b>제'+L.ch+'강은 이번 시험 범위에서 빠졌습니다</b>(시험범위 안내). 내용은 참고용으로 남겨 두되, 집중 퀴즈·10분 자동 팝업·기출 시험범위 필터에서는 뺐습니다.'));
     var toc=el('div','toc');
     for(var j=0;j<L.toc.length;j++) toc.appendChild(el('span',null,esc(L.toc[j])));
     body.appendChild(toc);
