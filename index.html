@@ -310,7 +310,7 @@ function renderLectureList(host,filter){
     row.appendChild(b1); row.appendChild(b2);
     body.appendChild(row);
     c.appendChild(body);
-    tag.onclick=function(){ c.className=(c.className.indexOf('open')>=0)?'leccard':'leccard open'; };
+    tag.onclick=(function(card){ return function(){ card.className=(card.className.indexOf('open')>=0)?'leccard':'leccard open'; }; })(c);
     list.appendChild(c);
   }
   if(!list.children.length) list.appendChild(el('div','empty','검색 결과가 없습니다.'));
