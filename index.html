@@ -219,6 +219,7 @@ function wrongIds(){ var out=[]; for(var k in wrong){ if(byId(k)) out.push(k); }
 
 /* ---------- tabs ---------- */
 var currentTab='lect';
+var pastBuilt=false;
 function switchTab(name){
   currentTab=name;
   var tabs=document.querySelectorAll('.tab'), bars=document.querySelectorAll('.bar button');
@@ -227,6 +228,7 @@ function switchTab(name){
   var views=['lect','past','quiz','wrong','info'];
   for(var k=0;k<views.length;k++){ var s=document.getElementById('view-'+views[k]); if(s) s.className=(views[k]===name?'':'hidden'); }
   window.scrollTo(0,0);
+  if(name==='past' && !pastBuilt){ renderPast(); pastBuilt=true; }
   if(name==='wrong') renderWrong();
   if(name==='info') renderInfo();
 }
