@@ -99,6 +99,15 @@ a.btn.ghost{background:#eef3fb;color:var(--navy)}
 .sheet .mhead .x{border:0;background:#f2f5fa;width:30px;height:30px;border-radius:9px;font-size:15px;color:#51617c;cursor:pointer}
 .sheet .mbody{padding:15px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .sheet .mfoot{padding:11px 15px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center;background:#fbfcfe}
+.cfm{position:fixed;top:0;right:0;bottom:0;left:0;z-index:200;display:none;align-items:center;justify-content:center;
+  background:rgba(8,16,28,.55);padding:20px}
+.cfm.on{display:flex}
+.cfm .box{width:100%;max-width:330px;background:#fff;border-radius:16px;padding:20px 18px 16px;text-align:center;
+  box-shadow:0 18px 50px rgba(8,18,34,.35);animation:up .18s ease-out}
+.cfm .box b{display:block;font-size:15px;font-weight:800;color:var(--navy);line-height:1.5}
+.cfm .box p{margin:8px 0 0;font-size:12.2px;line-height:1.65;color:#5b6b85}
+.cfm .box .btns{display:flex;gap:8px;margin-top:16px}
+.cfm .box .btns .btn{flex:1;padding:12px 10px;font-size:13px;border-radius:11px;-webkit-appearance:none;appearance:none}
 .progress{height:6px;background:#e8eef9;border-radius:4px;overflow:hidden;margin-bottom:12px}
 .progress i{display:block;height:100%;background:linear-gradient(90deg,#3d76c9,#1b2a4a);width:0;transition:width .25s}
 .qmeta{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
@@ -184,7 +193,7 @@ table.mini th{background:#f2f6fd;color:var(--navy)}
 .b.hot{background:#fdeee0;color:#b3520f;border-color:#f6ddc9;font-weight:800}
 /* ---- 인쇄용 ---- */
 @media print{
-  header.top,.tabs,.bar,.fab,.modal,.kpis,.filters,.search{display:none!important}
+  header.top,.tabs,.bar,.fab,.modal,.cfm,.kpis,.filters,.search{display:none!important}
   html,body{background:#fff}
   body{padding:0}
   .wrap{max-width:none;padding:0}
@@ -247,6 +256,17 @@ table.mini th{background:#f2f6fd;color:var(--navy)}
     </div>
     <div class="mbody" id="mBody"></div>
     <div class="mfoot" id="mFoot"></div>
+  </div>
+</div>
+
+<div class="cfm" id="cfm" role="alertdialog" aria-modal="true" aria-labelledby="cfmTitle" aria-describedby="cfmDesc">
+  <div class="box">
+    <b id="cfmTitle">퀴즈를 종료하고 나갈까요?</b>
+    <p id="cfmDesc">푼 문항은 기록·오답노트에 남지만,<br>지금 위치에서는 이어서 풀 수 없습니다.</p>
+    <div class="btns">
+      <button type="button" class="btn" id="cfmStay">계속 풀기</button>
+      <button type="button" class="btn ghost" id="cfmLeave">나가기</button>
+    </div>
   </div>
 </div>
 
@@ -970,10 +990,27 @@ function openModal(title, bodyHtml, footHtml){
   document.getElementById('modal').className='modal on';
   document.body.style.overflow='hidden';
 }
+/* ---------- 종료 확인 (페이지 내 커스텀 모달: iPad Safari에서도 확실히 표시) ---------- */
+function cfmOpen(){
+  var c=document.getElementById('cfm');
+  return !!(c && c.className.indexOf('on')>=0);
+}
+function showCloseConfirm(){
+  var c=document.getElementById('cfm'); if(!c) return;
+  c.className='cfm on';
+  var s=document.getElementById('cfmStay');
+  if(s && s.focus){ setTimeout(function(){ try{ s.focus(); }catch(e){} }, 30); }
+}
+function hideCloseConfirm(){
+  var c=document.getElementById('cfm'); if(!c) return;
+  c.className='cfm';
+}
 function closeModal(force){
-  if(!force && quiz && !quiz.finished && quiz.log.length>0){
-    if(!confirm('퀴즈를 종료하고 나갈까요?\n푼 문항은 기록·오답노트에 남지만, 지금 위치에서는 이어서 풀 수 없습니다.')) return;
+  if(!force && quiz && !quiz.finished){
+    showCloseConfirm();
+    return;
   }
+  hideCloseConfirm();
   document.getElementById('modal').className='modal';
   document.body.style.overflow='';
   quiz=null;
@@ -984,7 +1021,15 @@ function closeModal(force){
 }
 document.getElementById('mClose').onclick=function(){ closeModal(); };
 document.getElementById('modal').addEventListener('click',function(e){ if(e.target===this) closeModal(); });
-document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeModal(); });
+document.getElementById('cfmStay').onclick=function(e){ if(e) e.stopPropagation(); hideCloseConfirm(); };
+document.getElementById('cfmLeave').onclick=function(e){ if(e) e.stopPropagation(); hideCloseConfirm(); closeModal(true); };
+document.getElementById('cfm').addEventListener('click',function(e){ if(e.target===this) hideCloseConfirm(); });
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape' && e.key!=='Esc') return;
+  if(cfmOpen()){ hideCloseConfirm(); return; }
+  var m=document.getElementById('modal');
+  if(m && m.className.indexOf('on')>=0) closeModal();
+});
 
 /* ---------- quiz tab ---------- */
 function renderQuizTab(){
@@ -1111,7 +1156,8 @@ function renderInfo(){
   '<li style="font-size:12.2px;line-height:1.7">퀴즈 탭의 기본 모드(반복·기출·모의고사 포함)는 <b>모두 이번 시험범위 안에서만</b> 출제됩니다. 시험범위 외(구교재)·제10강 문항은 <b>기출문제 탭 필터</b>로 직접 고를 때만 나옵니다</li>'+
   '<li style="font-size:12.2px;line-height:1.7">기출문제 탭 필터로 고른 조건은 <b>“이 조건 전체 퀴즈로 풀기 (N문항)”</b>으로 전부 풀 수 있습니다(예전 20문항 제한 없음)</li>'+
   '<li style="font-size:12.2px;line-height:1.7"><b>🆕 안 푼 문제</b> 탭 — 한 번도 풀지 않은 문항만 모아 보고 그 자리에서 전체 풀기</li>'+
-  '<li style="font-size:12.2px;line-height:1.7">수업자료·유력정리 탭에 <b>📄 PDF로 보기</b> 버튼 — 14개 강 전체가 인쇄용 한 파일로 이어짐</li></ul>';
+  '<li style="font-size:12.2px;line-height:1.7">수업자료·유력정리 탭에 <b>📄 PDF로 보기</b> 버튼 — 14개 강 전체가 인쇄용 한 파일로 이어짐</li>'+
+  '<li style="font-size:12.2px;line-height:1.7">퀴즈를 끝내기 전에 나가려 하면(<b>0문항이어도</b>) 화면 안 확인창이 뜹니다. ×·바깥 클릭·Esc 모두 확인을 거치고, <b>계속 풀기</b>를 누르면 보던 문제 그대로 이어집니다 (브라우저 기본 confirm 미사용 — iPad Safari에서도 표시)</li></ul>';
   host.appendChild(cq);
   var c=el('div','card');
   c.innerHTML='<h2 class="sec" style="margin-top:0">이 앱의 구성</h2>'+
