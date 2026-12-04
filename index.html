@@ -53,6 +53,9 @@ h2.sec small{font-weight:400;color:var(--sub);font-size:11.5px;margin-left:6px}
 .toc span{font-size:10.8px;color:#3d5375;background:#f1f5fc;border:1px solid #e2eaf7;border-radius:20px;padding:3px 9px}
 .btn{border:0;border-radius:10px;padding:9px 13px;font-size:12.5px;font-weight:700;cursor:pointer;
   background:var(--navy);color:#fff}
+a.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;line-height:1.3}
+a.btn.ghost{background:#eef3fb;color:var(--navy)}
+.pdfcard{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-color:#c9d9f2;background:linear-gradient(180deg,#fbfdff,#f4f8ff)}
 .btn.ghost{background:#eef3fb;color:var(--navy)}
 .btn.mini{padding:7px 11px;font-size:11.5px;border-radius:9px}
 .btn.wide{width:100%;padding:12px;font-size:13.5px}
@@ -172,6 +175,19 @@ table.mini th{background:#f2f6fd;color:var(--navy)}
 .rank .rb{height:7px;border-radius:4px;background:#eef3fb;overflow:hidden}
 .rank .rb i{display:block;height:100%;background:linear-gradient(90deg,#4b7fd0,#1b2a4a)}
 .b.hot{background:#fdeee0;color:#b3520f;border-color:#f6ddc9;font-weight:800}
+/* ---- 인쇄용 ---- */
+@media print{
+  header.top,.tabs,.bar,.fab,.modal,.kpis,.filters,.search{display:none!important}
+  html,body{background:#fff}
+  body{padding:0}
+  .wrap{max-width:none;padding:0}
+  main{padding:0}
+  .card,.leccard,.kcard,.qitem,.modecard,.rank{box-shadow:none;border-color:#c8c8c8;break-inside:avoid}
+  .leccard .body,.kcard .body,.qitem .qbody{display:block!important}
+  .hidden{display:none!important}
+  h2.sec{break-after:avoid}
+  a[href]::after{content:''}
+}
 </style>
 </head>
 <body>
@@ -183,6 +199,7 @@ table.mini th{background:#f2f6fd;color:var(--navy)}
       <button class="tab on" data-tab="lect">수업자료</button>
       <button class="tab" data-tab="key">🔥 유력정리</button>
       <button class="tab" data-tab="past">기출문제</button>
+      <button class="tab" data-tab="new">🆕 안 푼 문제</button>
       <button class="tab" data-tab="quiz">퀴즈 시작</button>
       <button class="tab" data-tab="wrong">오답노트</button>
       <button class="tab" data-tab="info">안내</button>
@@ -194,6 +211,7 @@ table.mini th{background:#f2f6fd;color:var(--navy)}
   <section id="view-lect"></section>
   <section id="view-key" class="hidden"></section>
   <section id="view-past" class="hidden"></section>
+  <section id="view-new" class="hidden"></section>
   <section id="view-quiz" class="hidden"></section>
   <section id="view-wrong" class="hidden"></section>
   <section id="view-info" class="hidden"></section>
@@ -203,6 +221,7 @@ table.mini th{background:#f2f6fd;color:var(--navy)}
   <button data-tab="lect" class="on"><i>📚</i>수업자료</button>
   <button data-tab="key"><i>🔥</i>유력</button>
   <button data-tab="past"><i>📝</i>기출</button>
+  <button data-tab="new"><i>🆕</i>안 푼</button>
   <button data-tab="quiz"><i>🎯</i>퀴즈</button>
   <button data-tab="wrong"><i>🔁</i>오답</button>
   <button data-tab="info"><i>ℹ️</i>안내</button>
@@ -256,6 +275,10 @@ function scopeBadge(q){
 function byId(id){ for(var i=0;i<Q.length;i++) if(Q[i].id===id) return Q[i]; return null; }
 function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 function wrongIds(){ var out=[]; for(var k in wrong){ if(byId(k)) out.push(k); } return out; }
+var SOLVED_KEY='knou_law_solved_v1';
+var solved=store.get(SOLVED_KEY,{});            // id -> {n:시도, ok:정답, ts:시간}
+function saveSolved(){ store.set(SOLVED_KEY,solved); }
+function solvedCount(){ var n=0; for(var k in solved){ if(byId(k)) n++; } return n; }
 
 /* ---------- tabs ---------- */
 var currentTab='lect';
@@ -265,11 +288,13 @@ function switchTab(name){
   var tabs=document.querySelectorAll('.tab'), bars=document.querySelectorAll('.bar button');
   for(var i=0;i<tabs.length;i++) tabs[i].className='tab'+(tabs[i].getAttribute('data-tab')===name?' on':'');
   for(var j=0;j<bars.length;j++) bars[j].className=(bars[j].getAttribute('data-tab')===name?'on':'');
-  var views=['lect','key','past','quiz','wrong','info'];
+  var views=['lect','key','past','new','quiz','wrong','info'];
   for(var k=0;k<views.length;k++){ var s=document.getElementById('view-'+views[k]); if(s) s.className=(views[k]===name?'':'hidden'); }
   window.scrollTo(0,0);
   if(name==='key' && !keyBuilt){ renderKey(); keyBuilt=true; }
   if(name==='past' && !pastBuilt){ renderPast(); pastBuilt=true; }
+  if(name==='new') renderNew();
+  if(name==='quiz') renderQuizTab();
   if(name==='wrong') renderWrong();
   if(name==='info') renderInfo();
 }
@@ -292,15 +317,26 @@ function renderLectures(filter){
     '<div class="kpi"><b>'+stats.correct+'</b><span>내 정답 수</span></div>';
   host.appendChild(kp);
 
+  var pdfcard=el('div','card pdfcard');
+  pdfcard.innerHTML='<div style="flex:1 1 170px;min-width:150px">'+
+    '<b style="font-size:13px;color:#1b2a4a;letter-spacing:-.2px">📄 수업자료 PDF (인쇄용)</b>'+
+    '<div class="note" style="margin-top:3px;font-size:11.5px">제1~9·11~15강 14개 강 전체가 한 파일로 끊김 없이 이어집니다 · A4</div></div>'+
+    '<a class="btn" href="./knou_law_lectures.pdf" target="_blank" rel="noopener">PDF로 보기</a>';
+  host.appendChild(pdfcard);
+
   var focus=el('div','card');
   focus.style.borderColor='#2f5fa8';
   focus.innerHTML='<div style="font-size:13.5px;font-weight:800;color:#1b2a4a;letter-spacing:-.3px">시험 범위 집중 퀴즈 — 개정 1~9·11~15강 (제10강 제외)</div>'+
     '<p class="note" style="margin:6px 0 10px">기출 '+META.inScope+'문항(1~9·11~15강) + 공통 '+META.common+'문항 + 예상문제 '+META.expected+'문항 = <b>'+META.inScopeTotal+'문항</b>만 모아 풉니다. 제10강 형사절차(기출 '+META.excludedPast+'·예상 '+META.excludedExpected+')와 구교재 전용 '+META.outScope+'문항은 빠집니다.</p>'+
-    '<div class="row"><button class="btn" id="btnFocus">집중 퀴즈 시작 (20문항)</button>'+
-    '<button class="btn ghost" id="btnFocusAll">범위 내 전체 순차 풀기</button></div>';
+    '<div class="row"><button class="btn" id="btnFocus">범위 내 전체 풀기 ('+META.inScopeTotal+'문항)</button>'+
+    '<button class="btn ghost" id="btnFocusSeq">처음부터 순서대로</button>'+
+    '<button class="btn ghost mini" id="btnFocus20">20문항 맛보기</button></div>'+
+    '<p class="note" id="focusProg" style="margin:10px 0 0"></p>';
   host.appendChild(focus);
-  document.getElementById('btnFocus').onclick=function(){ startQuiz({mode:'inscope',limit:20}); };
-  document.getElementById('btnFocusAll').onclick=function(){ startQuiz({mode:'inscope',limit:300}); };
+  document.getElementById('btnFocus').onclick=function(){ startQuiz({mode:'inscope'}); };
+  document.getElementById('btnFocusSeq').onclick=function(){ startQuiz({mode:'inscope',order:'seq'}); };
+  document.getElementById('btnFocus20').onclick=function(){ startQuiz({mode:'inscope',limit:20}); };
+  renderProgressLine();
 
   var box=el('div','card');
   box.innerHTML='<div class="row" style="margin-bottom:2px"><input id="lecSearch" class="search" placeholder="강의자료 검색 (예: 과잉금지, 임대차, 성희롱)"></div>'+
@@ -365,11 +401,18 @@ function renderKey(){
   var intro=el('div','card'); intro.style.borderColor='#c2571a';
   intro.innerHTML='<div style="font-size:13.5px;font-weight:800;color:#1b2a4a;letter-spacing:-.3px">🔥 시험 유력 핵심정리 <span style="color:#c2571a">'+KEY.length+'강</span></div>'+
     '<p class="note" style="margin:6px 0 0">시험을 본 선배들 조언대로 ①<b>강의에 나온 예시·사례</b> ②<b>개수를 세는 특징(3~4가지)</b> ③<b>자주 나오는 법률·조문</b>을 강별로 모았습니다. 제10강은 시험범위 제외라 뺐습니다.</p>'+
-    '<div class="row" style="margin-top:11px"><button class="btn" id="btnKey10">유력 퀴즈 10문항</button>'+
-    '<button class="btn ghost" id="btnKeyAll">유력 전체 '+KEYQ+'문항</button></div>';
+    '<div class="row" style="margin-top:11px"><button class="btn" id="btnKeyAll">유력 전체 '+KEYQ+'문항 풀기</button>'+
+    '<button class="btn ghost" id="btnKey10">10문항 맛보기</button></div>';
   host.appendChild(intro);
+
+  var kpdf=el('div','card pdfcard');
+  kpdf.innerHTML='<div style="flex:1 1 170px;min-width:150px">'+
+    '<b style="font-size:13px;color:#1b2a4a;letter-spacing:-.2px">📄 유력정리 PDF (인쇄용)</b>'+
+    '<div class="note" style="margin-top:3px;font-size:11.5px">14개 강 유력정리 전체가 한 파일로 끊김 없이 이어집니다 · A4</div></div>'+
+    '<a class="btn" href="./knou_law_keypoints.pdf" target="_blank" rel="noopener">PDF로 보기</a>';
+  host.appendChild(kpdf);
+  document.getElementById('btnKeyAll').onclick=function(){ startQuiz({mode:'key'}); };
   document.getElementById('btnKey10').onclick=function(){ startQuiz({mode:'key',limit:10}); };
-  document.getElementById('btnKeyAll').onclick=function(){ startQuiz({mode:'key',limit:100}); };
 
   var rk=el('div','card');
   var arr=[]; for(var i2=0;i2<KEY.length;i2++){ arr.push({ch:KEY[i2].ch, title:KEY[i2].title, n:(META.byChAll||{})[String(KEY[i2].ch)]||0}); }
@@ -452,7 +495,7 @@ function setupAutoPopup(){
 function clearAutoPopup(){ if(autoTimer){ clearInterval(autoTimer); autoTimer=null; } }
 
 /* ---------- past questions ---------- */
-var pf={kw:'',type:'all',year:'all',rep:false,inscope:false,warn:false,ex:false,key:false};
+var pf={kw:'',type:'all',year:'all',rep:false,inscope:false,warn:false,ex:false,key:false,unsolved:false};
 function renderPast(){
   var host=document.getElementById('view-past'); host.innerHTML='';
   var card=el('div','card');
@@ -471,6 +514,7 @@ function renderPast(){
      '<button class="f" id="fWarn">⚠ 변경 주의만</button>'+
      '<button class="f" id="fKey">🔥 시험유력만</button>'+
      '<button class="f" id="fRep">반복·중복 출제만</button>'+
+     '<button class="f" id="fNew">🆕 안 푼 문항만</button>'+
    '</div>';
   host.appendChild(card);
   var years=['all','2019','2018','2017','2016','2015','2014','2013'];
@@ -493,13 +537,15 @@ function renderPast(){
     var all=this.querySelectorAll('.f'); for(var i=0;i<all.length;i++) all[i].className='f';
     b.className='f on'; renderPastList();
   });
-  var fr=document.getElementById('fRep'), fIn=document.getElementById('fIn'), fW=document.getElementById('fWarn'), fEx=document.getElementById('fEx'), fK=document.getElementById('fKey');
+  var fr=document.getElementById('fRep'), fIn=document.getElementById('fIn'), fW=document.getElementById('fWarn'), fEx=document.getElementById('fEx'), fK=document.getElementById('fKey'), fN=document.getElementById('fNew');
   fr.onclick=function(){ pf.rep=!pf.rep; this.className='f'+(pf.rep?' on':''); renderPastList(); };
   fIn.onclick=function(){ pf.inscope=!pf.inscope; if(pf.inscope) pf.ex=false; this.className='f'+(pf.inscope?' on':''); if(fEx) fEx.className='f'+(pf.ex?' on':''); renderPastList(); };
   if(fEx) fEx.onclick=function(){ pf.ex=!pf.ex; if(pf.ex) pf.inscope=false; this.className='f'+(pf.ex?' on':''); if(fIn) fIn.className='f'+(pf.inscope?' on':''); renderPastList(); };
   fW.onclick=function(){ pf.warn=!pf.warn; this.className='f'+(pf.warn?' on':''); renderPastList(); };
   if(fK) fK.onclick=function(){ pf.key=!pf.key; this.className='f'+(pf.key?' on':''); renderPastList(); };
+  if(fN) fN.onclick=function(){ pf.unsolved=!pf.unsolved; this.className='f'+(pf.unsolved?' on':''); renderPastList(); };
   if(pf.key && fK) fK.className='f on';
+  if(pf.unsolved && fN) fN.className='f on';
   if(pf.rep) fr.className='f on';
   if(pf.inscope) fIn.className='f on';
   if(pf.ex && fEx) fEx.className='f on';
@@ -515,18 +561,50 @@ function matchPast(q){
   if(pf.inscope && !inScope(q)) return false;
   if(pf.ex && q.scope!=='out10') return false;
   if(pf.warn && !(q.warn&&q.warn.length&&inScope(q))) return false;
+  if(pf.unsolved && solved[q.id]) return false;
   if(pf.kw){
     var hay=(q.stem+' '+q.opts.join(' ')+' '+q.exp+' '+q.oldLabel+' '+(q.src||'')+' '+(q.chLabel||'')).toLowerCase();
     if(hay.indexOf(pf.kw.toLowerCase())<0) return false;
   }
   return true;
 }
+function pastFilterLabel(){
+  var p=[];
+  if(pf.type!=='all') p.push(pf.type);
+  if(pf.year!=='all') p.push(pf.year+'-2');
+  if(pf.inscope) p.push('시험범위만');
+  if(pf.ex) p.push('제10강(범위 외)만');
+  if(pf.warn) p.push('변경 주의');
+  if(pf.key) p.push('시험유력');
+  if(pf.rep) p.push('반복 출제');
+  if(pf.unsolved) p.push('안 푼 문항');
+  if(pf.kw) p.push('“'+pf.kw+'” 검색');
+  return p.length?p.join(' · '):'기출 전체';
+}
 function renderPastList(){
   var list=document.getElementById('pastList'); if(!list) return;
   list.innerHTML='';
-  var cnt=0, shown=0;
-  for(var i=0;i<Q.length;i++){ if(matchPast(Q[i])) cnt++; }
-  var cap=el('p','note','조건에 맞는 문항 <b>'+cnt+'</b>개 · 최대 80개 표시'); list.appendChild(cap);
+  var cnt=0, shown=0, fresh=0;
+  for(var i=0;i<Q.length;i++){ if(matchPast(Q[i])){ cnt++; if(!solved[Q[i].id]) fresh++; } }
+  var cap=el('div','card');
+  cap.style.marginBottom='12px'; cap.style.borderColor='#2f5fa8';
+  var ch='<div class="note" style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline">'+
+    '<span style="flex:1;font-size:12.4px">조건에 맞는 문항 <b style="color:#1b2a4a;font-size:14px">'+cnt+'</b>개 · 아직 안 푼 <b>'+fresh+'</b>개</span>'+
+    '<span style="font-size:11px;color:#8b98ab">목록은 최대 80개 표시</span></div>'+
+    '<div class="note" style="margin-top:5px;font-size:11.5px;color:#2f5fa8">필터: '+esc(pastFilterLabel())+'</div>';
+  if(cnt){
+    ch+='<div class="row" style="margin-top:10px">'+
+      '<button class="btn" id="pfQuizSeq">이 조건 전체 퀴즈로 풀기 ('+cnt+'문항)</button>'+
+      '<button class="btn ghost" id="pfQuizShuf">섞어서 풀기</button></div>';
+  } else {
+    ch+='<p class="note" style="margin:8px 0 0">이 조건에 맞는 문항이 없습니다. 필터를 하나 풀어 보세요.</p>';
+  }
+  cap.innerHTML=ch; list.appendChild(cap);
+  if(cnt){
+    var _qs=document.getElementById('pfQuizSeq'), _qh=document.getElementById('pfQuizShuf');
+    if(_qs) _qs.onclick=function(){ startQuiz({mode:'filter',order:'seq',label:pastFilterLabel()}); };
+    if(_qh) _qh.onclick=function(){ startQuiz({mode:'filter',label:pastFilterLabel()}); };
+  }
   for(var k=0;k<Q.length && shown<80;k++){
     var q=Q[k]; if(!matchPast(q)) continue; shown++;
     var it=el('div','qitem');
@@ -567,6 +645,63 @@ function renderPastList(){
   if(!shown) list.appendChild(el('div','empty','조건에 맞는 문항이 없습니다.'));
 }
 
+/* ---------- 안 푼 문제 ---------- */
+var nf={scope:'in'};
+function unsolvedCounts(){
+  var inN=0, allN=0;
+  for(var i=0;i<Q.length;i++){ if(solved[Q[i].id]) continue; allN++; if(inScope(Q[i])) inN++; }
+  return {inN:inN, allN:allN};
+}
+function renderNew(){
+  var host=document.getElementById('view-new'); if(!host) return;
+  host.innerHTML='';
+  var cs=unsolvedCounts();
+  var n=(nf.scope==='in')?cs.inN:cs.allN;
+  var done=Q.length-cs.allN, pct=Math.round(done/Q.length*100);
+  var c=el('div','card');
+  c.innerHTML='<h2 class="sec" style="margin-top:0">🆕 안 푼 문제 <small>'+(nf.scope==='in'?'시험범위 ':'전체 ')+n+'문항</small></h2>'+
+    '<p class="note">이 기기에서 <b>한 번도 풀지 않은</b> 문항만 모았습니다. 한 문제라도 풀면 바로 이 목록에서 빠지고 개수가 줄어듭니다.</p>'+
+    '<div class="progress" style="margin-top:12px"><i style="width:'+pct+'%"></i></div>'+
+    '<p class="note" style="margin:0">전체 '+Q.length+'문항 중 <b>'+done+'</b>문항 풀었습니다 ('+pct+'%) · 시험범위 안 푼 문제 <b>'+cs.inN+'</b> · 전체 안 푼 문제 <b>'+cs.allN+'</b></p>'+
+    '<div class="filters" style="margin-top:10px">'+
+      '<button class="f'+(nf.scope==='in'?' on':'')+'" data-ns="in">시험범위만 ('+cs.inN+')</button>'+
+      '<button class="f'+(nf.scope==='all'?' on':'')+'" data-ns="all">전체 ('+cs.allN+')</button>'+
+    '</div>'+
+    '<div class="row" style="margin-top:11px">'+
+      '<button class="btn" id="nfStart"'+(n?'':' disabled style="opacity:.55"')+'>'+(n?'안 푼 문제 전체 풀기 ('+n+'문항)':'안 푼 문제가 없습니다')+'</button>'+
+      (n?'<button class="btn ghost" id="nfStartSeq">순서대로 풀기</button>':'')+
+    '</div>';
+  host.appendChild(c);
+  var ns=c.querySelectorAll('[data-ns]');
+  for(var i=0;i<ns.length;i++) ns[i].onclick=(function(b){ return function(){ nf.scope=b.getAttribute('data-ns'); renderNew(); }; })(ns[i]);
+  if(!n){
+    host.appendChild(el('div','card empty','안 푼 문제가 없습니다 👏<br>전체 '+Q.length+'문항을 모두 풀었습니다. 오답노트에서 틀린 문항을 다시 보세요.'));
+    return;
+  }
+  var mode=(nf.scope==='in')?'freshscope':'freshall';
+  var label=(nf.scope==='in')?'안 푼 문제 · 시험범위':'안 푼 문제 · 전체';
+  document.getElementById('nfStart').onclick=function(){ startQuiz({mode:mode,label:label}); };
+  document.getElementById('nfStartSeq').onclick=function(){ startQuiz({mode:mode,order:'seq',label:label}); };
+  var pool=poolFor({mode:mode});
+  var list=el('div','card');
+  list.innerHTML='<h2 class="sec" style="margin-top:0">안 푼 문항 목록 <small>'+(pool.length>100?'위에서부터 100개 표시':'전체 '+pool.length+'개')+'</small></h2>';
+  var cap=Math.min(pool.length,100);
+  for(var j=0;j<cap;j++){
+    var q=pool[j];
+    var it=el('div','wrongitem');
+    var t=el('div','t');
+    t.innerHTML='<b>'+esc(q.stem.slice(0,70))+(q.stem.length>70?'…':'')+'</b><div class="c">'+esc(q.type)+' · '+esc(q.chLabel||(q.nch?('개정 '+q.nch+'강'):'구교재 범위 외'))+' · '+((q.scope==='in'||q.scope==='common')?'시험범위':'범위 외')+'</div>';
+    it.appendChild(t);
+    var b=el('button','btn ghost mini','풀기');
+    b.setAttribute('data-id',q.id);
+    b.onclick=function(){ startQuiz({mode:'one',ids:[this.getAttribute('data-id')]}); };
+    it.appendChild(b);
+    list.appendChild(it);
+  }
+  if(pool.length>cap) list.appendChild(el('div','note','… 외 '+(pool.length-cap)+'문항은 위의 <b>안 푼 문제 전체 풀기</b>로 이어서 푸세요.'));
+  host.appendChild(list);
+}
+
 /* ---------- quiz engine ---------- */
 var quiz=null;
 function poolFor(opts){
@@ -581,33 +716,44 @@ function poolFor(opts){
   else if(opts.mode==='expected'){ for(var n=0;n<Q.length;n++) if(Q[n].type==='예상'&&Q[n].scope==='in') pool.push(Q[n]); }
   else if(opts.mode==='key'){ for(var kq=0;kq<Q.length;kq++) if(Q[kq].key && inScope(Q[kq])) pool.push(Q[kq]); }
   else if(opts.mode==='keyCh'){ for(var kc=0;kc<Q.length;kc++) if(Q[kc].key && Q[kc].nch===opts.ch) pool.push(Q[kc]); }
+  else if(opts.mode==='filter'){ for(var ft=0;ft<Q.length;ft++){ if(matchPast(Q[ft])) pool.push(Q[ft]); } }
+  else if(opts.mode==='pastall'){ for(var pa=0;pa<Q.length;pa++){ if(String(Q[pa].type).indexOf('기출')===0) pool.push(Q[pa]); } }
+  else if(opts.mode==='freshscope'){ for(var fs=0;fs<Q.length;fs++) if(inScope(Q[fs]) && !solved[Q[fs].id]) pool.push(Q[fs]); }
+  else if(opts.mode==='freshall'){ for(var fa=0;fa<Q.length;fa++) if(!solved[Q[fa].id]) pool.push(Q[fa]); }
   else if(opts.mode==='mock'){ for(var p=0;p<Q.length;p++) if(Q[p].type==='기출'&&inScope(Q[p])) pool.push(Q[p]); pool=shuffle(pool).slice(0,25); return pool; }
   else { pool=Q.slice(); }
-  return shuffle(pool);
+  return pool;
 }
 function startQuiz(opts){
-  var pool=poolFor(opts||{mode:'random'});
+  opts = opts || {mode:'random'};
+  var pool=poolFor(opts);
   if(!pool.length){ openModal('알림', '<div class="empty">풀 수 있는 문항이 없습니다.<br>다른 모드를 선택해 주세요.</div>', ''); return; }
-  var limit = (opts && opts.limit) ? Math.min(opts.limit,pool.length) : Math.min(pool.length, (opts&&opts.mode==='one')?1:20);
-  quiz={pool:pool.slice(0,limit), idx:0, answered:false, correct:0, log:[], mode:(opts&&opts.mode)||'random', ch:(opts&&opts.ch)||null};
+  if(opts.order!=='seq') pool=shuffle(pool);
+  var limit = opts.limit ? Math.min(opts.limit,pool.length) : pool.length;
+  quiz={pool:pool.slice(0,limit), idx:0, answered:false, correct:0, log:[], mode:opts.mode||'random', ch:opts.ch||null, label:opts.label||null};
   openModal(titleFor(quiz), '<div id="qArea"></div>', '<span class="note" id="qStatus" style="flex:1"></span><button class="btn ghost mini" id="qClose2">그만 풀기</button>');
   document.getElementById('qClose2').onclick=closeModal;
   renderQuestion();
 }
 function titleFor(qz){
   var m=qz.mode;
-  if(m==='wrong') return '오답노트 다시 풀기';
-  if(m==='rep') return '반복·중복 출제 집중 퀴즈';
-  if(m==='inscope') return '시험 범위 집중 퀴즈 (1~9·11~15강)';
-  if(m==='warn') return '법령·개정교재 변경 주의 문항';
-  if(m==='expected') return '강의록 예상문제';
-  if(m==='key') return '🔥 시험 유력 예상문제';
-  if(m==='keyCh') return '제'+(qz.ch)+'강 유력 문제';
+  if(qz.label) return qz.label+' · '+poolTitleN(qz);
+  if(m==='wrong') return '오답노트 다시 풀기 · '+poolTitleN(qz);
+  if(m==='rep') return '반복·중복 출제 집중 퀴즈 · '+poolTitleN(qz);
+  if(m==='inscope') return '시험 범위 집중 퀴즈 (1~9·11~15강) · '+poolTitleN(qz);
+  if(m==='warn') return '법령·개정교재 변경 주의 문항 · '+poolTitleN(qz);
+  if(m==='expected') return '강의록 예상문제 · '+poolTitleN(qz);
+  if(m==='key') return '🔥 시험 유력 예상문제 · '+poolTitleN(qz);
+  if(m==='keyCh') return '제'+(qz.ch)+'강 유력 문제 · '+poolTitleN(qz);
+  if(m==='pastall') return '기출 전체 · '+poolTitleN(qz);
+  if(m==='freshscope') return '시험범위 중 안 푼 문항 · '+poolTitleN(qz);
+  if(m==='freshall') return '안 푼 문제 전체 · '+poolTitleN(qz);
   if(m==='mock') return '모의고사 (25문항)';
   if(m==='one') return '문제 풀기';
-  if(m==='chapter'||m==='chapterExp') return '제'+(qz.ch)+'강 퀴즈'+(isExCh(qz.ch)?' (시험 범위 외)':'');
-  return '랜덤 팝업 퀴즈';
+  if(m==='chapter'||m==='chapterExp') return '제'+(qz.ch)+'강 퀴즈'+(isExCh(qz.ch)?' (시험 범위 외)':'')+' · '+poolTitleN(qz);
+  return '랜덤 팝업 퀴즈 · '+poolTitleN(qz);
 }
+function poolTitleN(qz){ return qz.pool.length+'문항'; }
 function renderQuestion(){
   var area=document.getElementById('qArea'), foot=document.getElementById('mFoot');
   if(!area) return;
@@ -656,6 +802,7 @@ function onPick(e){
     (q.exp?esc(q.exp):'')+
     ((q.warn&&q.warn.length)?'<div class="warnbox" style="margin-top:8px"><b>⚠ 현행 기준 · '+esc(q.warn.join(', '))+'</b> '+esc(q.wnote)+'</div>':'');
   stats.solved++; if(ok) stats.correct++; saveStats();
+  var sv=solved[q.id]||{n:0,ok:0}; sv.n++; if(ok) sv.ok=(sv.ok||0)+1; sv.ts=Date.now(); solved[q.id]=sv; saveSolved();
   if(ok){ if(wrong[q.id]){ delete wrong[q.id]; saveWrong(); } }
   else { var w=wrong[q.id]||{n:0}; w.n++; w.ts=Date.now(); wrong[q.id]=w; saveWrong(); }
   quiz.log.push({id:q.id, ok:ok});
@@ -710,6 +857,7 @@ function closeModal(){
   document.body.style.overflow='';
   quiz=null;
   if(currentTab==='wrong') renderWrong();
+  if(currentTab==='new') renderNew();
   renderKPIsOnly();
 }
 document.getElementById('mClose').onclick=closeModal;
@@ -720,22 +868,29 @@ document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeModal
 function renderQuizTab(){
   var host=document.getElementById('view-quiz'); host.innerHTML='';
   var c=el('div','card');
-  c.innerHTML='<h2 class="sec" style="margin-top:0">팝업 퀴즈 모드</h2><p class="note">한 문제씩 팝업으로 풀고 바로 정답·해설을 확인합니다. 틀린 문항은 자동으로 오답노트에 저장됩니다.</p>';
+  c.innerHTML='<h2 class="sec" style="margin-top:0">팝업 퀴즈 모드</h2>'+
+    '<p class="note">한 문제씩 팝업으로 풀고 바로 정답·해설을 확인합니다. 틀린 문항은 자동으로 오답노트에 저장됩니다. <b>모든 모드가 20문항 제한 없이 해당 조건의 전체 문항으로 시작합니다</b> — 짧게 볼 때는 수업자료 탭의 <b>20문항 맛보기</b>나 모의고사를 쓰세요.</p>'+
+    '<p class="note" style="margin-top:9px" id="quizProg"></p>';
   host.appendChild(c);
+  renderProgressLine();
   var modes=[
+    {k:'freshscope',t:'🆕 시험범위 중 안 푼 문항',d:'아직 한 번도 풀지 않은 시험범위 문항만 모아서 (풀면 자동으로 빠집니다)'},
     {k:'key',t:'🔥 시험 유력 예상문제',d:'강의 예시·개수형 특징에서 뽑은 신규 유력 '+META.keyCount+'문항 — 시험범위 14강 전체'},
-    {k:'inscope',t:'시험 범위 집중 (1~9·11~15강)',d:'기출 '+META.inScope+' + 공통 '+META.common+' + 예상 '+META.expected+' = '+META.inScopeTotal+'문항만 출제 · 제10강 제외'},
+    {k:'inscope',t:'시험 범위 전체 (1~9·11~15강)',d:'기출 '+META.inScope+' + 공통 '+META.common+' + 예상 '+META.expected+' = '+META.inScopeTotal+'문항 전부 · 제10강 제외'},
+    {k:'pastall',t:'기출 전체 (2013~2019)',d:'기말 '+META.totalDedup+' + 계절 '+META.season+' + 대체 '+META.daeche+' = '+META.pastTotal+'문항 전부 — 구교재 전용·제10강 포함'},
     {k:'warn',t:'법령·개정교재 변경 주의',d:'시험 범위 안에서 당시 정답·해설이 현행과 달라진 '+META.warn+'문항 — 해설의 현행 기준 설명을 함께 확인'},
-    {k:'random',t:'랜덤 20문항',d:'기출+예상 전체에서 무작위로 20문항(구교재 전용·제10강 포함)'},
     {k:'rep',t:'반복·중복 출제 집중',d:'여러 회차에 반복 출제되었거나 보기만 바뀌어 다시 나온 문항'},
-    {k:'mock',t:'모의고사 25문항',d:'시험 범위 기출에서 무작위 25문항 · 실전처럼 연속 풀기'},
+    {k:'random',t:'전체 랜덤 (구교재·제10강 포함)',d:'기출+예상 '+Q.length+'문항 전부를 무작위 순서로'},
     {k:'expected',t:'강의록 예상문제',d:'강의록·시험유력 기반 4지선다 '+META.expected+'문항(신규 유력 '+META.keyCount+'문항 포함)'},
+    {k:'mock',t:'모의고사 25문항',d:'시험 범위 기출에서 무작위 25문항 · 실전처럼 연속 풀기'},
     {k:'wrong',t:'오답만 다시 풀기',d:'오답노트에 저장된 문항 ('+wrongIds().length+'개)'}
   ];
   for(var i=0;i<modes.length;i++){
     var m=modes[i];
+    var n=poolFor({mode:m.k}).length;
     var d=el('div','modecard');
-    d.innerHTML='<b>'+m.t+'</b><span>'+m.d+'</span>';
+    d.innerHTML='<b style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span>'+m.t+'</span>'+
+      '<span style="flex:0 0 auto;font-weight:800;font-size:12px;color:'+(n?'#2f5fa8':'#9aa8bd')+'">'+n+'문항</span></b><span>'+m.d+'</span>';
     d.setAttribute('data-mode',m.k);
     d.onclick=function(){ startQuiz({mode:this.getAttribute('data-mode')}); };
     host.appendChild(d);
@@ -757,6 +912,18 @@ function renderQuizTab(){
 function renderKPIsOnly(){
   var kp=document.querySelector('#view-lect .kpis');
   if(kp) kp.children[3].innerHTML='<b>'+stats.correct+'</b><span>내 정답 수</span>';
+  renderProgressLine();
+}
+function renderProgressLine(){
+  var fp=document.getElementById('focusProg');
+  var sn=solvedCount();
+  if(fp){
+    fp.innerHTML='지금까지 <b>'+sn+'</b> / '+Q.length+'문항을 풀었습니다 ('+Math.round(sn/Q.length*100)+'%). <a href="#" id="focusGoQuiz">퀴즈 탭에서 모드 고르기 →</a>';
+    var g=document.getElementById('focusGoQuiz');
+    if(g) g.onclick=function(e){ e.preventDefault(); switchTab('quiz'); };
+  }
+  var qp=document.getElementById('quizProg');
+  if(qp) qp.innerHTML='지금까지 <b>'+sn+'</b> / '+Q.length+'문항 풀었습니다 ('+Math.round(sn/Q.length*100)+'%) · 오답노트 '+wrongIds().length+'문항';
 }
 
 /* ---------- wrong notes ---------- */
@@ -813,6 +980,15 @@ function renderInfo(){
   '<li style="font-size:12.2px;line-height:1.7">정리하며 바로잡은 것 : 형법 제41조 형벌은 7가지가 아니라 <b>9가지</b>(자격상실 포함) · 15강 목차에 <b>스토킹</b> 영역 누락 보완 · 공중접객업자 책임 근거는 민법이 아니라 <b>상법 제152·153조</b></li>'+
   '</ul>';
   host.appendChild(ck);
+  var cq=el('div','card'); cq.style.borderColor='#2f5fa8';
+  cq.innerHTML='<h2 class="sec" style="margin-top:0">📌 2026-12-04 업데이트 — 필터 그대로 전체 문제 풀기</h2>'+
+  '<ul style="padding-left:17px;margin:8px 0 0">'+
+  '<li style="font-size:12.2px;line-height:1.7">기출문제 탭에서 필터(시험범위·연도·유력·변경주의·안 푼 문항·검색어)를 고르면 <b>“이 조건 전체 퀴즈로 풀기 (N문항)”</b> 버튼이 N을 알려 줍니다. 누르면 목록 80개 제한과 상관없이 그 조건의 <b>모든 문항</b>이 팝업 퀴즈로 차례로 열립니다(섞어서 풀기 선택 가능)</li>'+
+  '<li style="font-size:12.2px;line-height:1.7">퀴즈 탭의 모든 모드가 20문항 제한을 벗었습니다 — 시험범위 251 · 기출 272 · 전체 366문항 전부 로딩. 짧게 볼 때만 <b>20문항 맛보기 / 모의고사 25문항</b></li>'+
+  '<li style="font-size:12.2px;line-height:1.7"><b>안 푼 문항만</b> 필터와 <b>🆕 시험범위 중 안 푼 문항</b> 모드 추가 — 푼 문항은 이 기기에 기록되어 진도(N/366)로 보입니다</li>'+
+  '<li style="font-size:12.2px;line-height:1.7"><b>안 푼 문제</b> 탭 신설 — 한 번도 풀지 않은 문항만 모아 보고 그 자리에서 전체 풀기</li>'+
+  '<li style="font-size:12.2px;line-height:1.7">수업자료·유력정리 탭에 <b>📄 PDF로 보기</b> 버튼 추가 — 14개 강 전체가 인쇄용 한 파일로 이어짐</li></ul>';
+  host.appendChild(cq);
   var c=el('div','card');
   c.innerHTML='<h2 class="sec" style="margin-top:0">이 앱의 구성</h2>'+
   '<div class="scrollx"><table class="mini">'+
@@ -836,7 +1012,7 @@ function renderInfo(){
   '<div class="row" style="margin-top:10px"><button class="btn ghost mini" id="resetStats">기록 초기화</button></div>';
   host.appendChild(c3);
   document.getElementById('resetStats').onclick=function(){
-    if(confirm('풀이 기록과 오답노트를 모두 지울까요?')){ wrong={}; stats={solved:0,correct:0}; saveWrong(); saveStats(); renderInfo(); alert('초기화했습니다.'); }
+    if(confirm('풀이 기록과 오답노트를 모두 지울까요?')){ wrong={}; stats={solved:0,correct:0}; solved={}; saveWrong(); saveStats(); saveSolved(); renderInfo(); alert('초기화했습니다.'); }
   };
 }
 
