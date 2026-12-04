@@ -150,6 +150,10 @@ a.btn.ghost{background:#eef3fb;color:var(--navy)}
 .modecard{border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:9px;cursor:pointer;background:#fff}
 .modecard b{display:block;font-size:13.5px;margin-bottom:3px;color:var(--navy)}
 .modecard span{font-size:11.8px;color:var(--sub)}
+.modecard .mc{flex:0 0 auto;text-align:right;line-height:1.22}
+.modecard .mc b{display:block;font-size:13px;font-weight:800;color:#2f5fa8;margin:0;white-space:nowrap}
+.modecard .mc em{display:block;font-style:normal;font-size:9.5px;font-weight:600;color:#8b98ab;white-space:nowrap;margin-top:1px}
+.f .chc{font-weight:800;font-size:10.5px;color:#2f5fa8;margin-left:3px}
 .modecard:active{background:#f7faff}
 .hidden{display:none!important}
 .scrollx{overflow-x:auto}
@@ -190,6 +194,10 @@ table.mini th{background:#f2f6fd;color:var(--navy)}
 .rank .rv{font-size:10.8px;color:#5b6b85}
 .rank .rb{height:7px;border-radius:4px;background:#eef3fb;overflow:hidden}
 .rank .rb i{display:block;height:100%;background:linear-gradient(90deg,#4b7fd0,#1b2a4a)}
+.rank .rkfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px;flex-wrap:wrap}
+.rank .rkfoot .rkc{font-size:10.8px;color:#5b6b85}
+.rank .rkfoot .rkc b{color:#2f5fa8;font-size:11.5px}
+.rank .rkfoot .btn{flex:0 0 auto}
 .b.hot{background:#fdeee0;color:#b3520f;border-color:#f6ddc9;font-weight:800}
 /* ---- 인쇄용 ---- */
 @media print{
@@ -335,6 +343,7 @@ function switchTab(name){
   for(var k=0;k<views.length;k++){ var s=document.getElementById('view-'+views[k]); if(s) s.className=(views[k]===name?'':'hidden'); }
   window.scrollTo(0,0);
   if(name==='key' && !keyBuilt){ renderKey(); keyBuilt=true; }
+  if(name==='key') refreshModeCounts();
   if(name==='past' && !pastBuilt){ renderPast(); pastBuilt=true; }
   if(name==='new') renderNew();
   if(name==='saved') renderSaved();
@@ -465,10 +474,19 @@ function renderKey(){
   var rh='<h2 class="sec" style="margin-top:0">기출 출제 빈도 <small>많이 나온 강부터</small></h2>';
   for(var r=0;r<6;r++){
     var a=arr[r]; var w=Math.max(4, Math.round(a.n/maxn*100));
-    rh+='<div class="rank"><div class="ri"><span class="rn">'+(r+1)+'</span><span class="rt">제'+a.ch+'강 '+esc(a.title)+'</span><span class="rv">기출 '+a.n+'문항</span></div><div class="rb"><i style="width:'+w+'%"></i></div></div>';
+    rh+='<div class="rank"><div class="ri"><span class="rn">'+(r+1)+'</span><span class="rt">제'+a.ch+'강 '+esc(a.title)+'</span><span class="rv">기출 '+a.n+'문항</span></div><div class="rb"><i style="width:'+w+'%"></i></div>'+
+      '<div class="rkfoot"><span class="rkc">기출·예상 남은 <b data-chcount="'+a.ch+'">'+chapCountText(a.ch)+'</b></span>'+
+      '<button class="btn mini" data-rkgo="'+a.ch+'">기출·예상 풀기</button></div></div>';
   }
   rh+='<p class="note" style="margin:8px 0 0">기출이 없는 강(5·6·11·13·14강)은 개정교재 신설 영역입니다 — 예상문제와 아래 카드로 대비하세요.</p>';
   rk.innerHTML=rh; host.appendChild(rk);
+  var rgo=rk.querySelectorAll('[data-rkgo]');
+  for(var g=0;g<rgo.length;g++){
+    rgo[g].onclick=function(){
+      var ch=parseInt(this.getAttribute('data-rkgo'),10);
+      startQuiz({mode:'chapter', ch:ch, label:'제'+ch+'강 기출·예상'});
+    };
+  }
 
   var sc=el('div','card');
   sc.innerHTML='<input id="kSearch" class="search" placeholder="유력 개념 검색 (예: 유류분, 30일, 과잉금지, 청문, 스토킹)">';
@@ -954,6 +972,7 @@ function onPick(e){
   var log=[]; for(var i=0;i<quiz.log.length;i++) if(quiz.log[i].id!==q.id) log.push(quiz.log[i]);
   log.push({id:q.id, ok:ok, pick:pick}); quiz.log=log;
   if(ok) quiz.correct++;
+  if(currentTab==='quiz'||currentTab==='key') refreshModeCounts();
   var mf=document.getElementById('mFoot');
   if(mf){ mf.innerHTML=footHtml(); wireFoot(); }
 }
@@ -1017,6 +1036,7 @@ function closeModal(force){
   if(currentTab==='wrong') renderWrong();
   if(currentTab==='new') renderNew();
   if(currentTab==='saved') renderSaved();
+  if(currentTab==='quiz'||currentTab==='key') refreshModeCounts();
   renderKPIsOnly();
 }
 document.getElementById('mClose').onclick=function(){ closeModal(); };
@@ -1039,6 +1059,10 @@ function renderQuizTab(){
     '<p class="note">한 문제씩 팝업으로 풀고 바로 정답·해설을 확인합니다. <b>모든 모드는 이번 시험범위(1~9·11~15강) 안에서만 나오고</b>, 20문항 제한 없이 해당 조건의 전체 문항으로 시작합니다. 시험범위 외(구교재)·제10강 문항은 <b>기출문제 탭에서 직접 필터를 고를 때만</b> 나옵니다. 짧게 볼 때는 <b>20문항 맛보기·모의고사</b>를 쓰세요.</p>'+
     '<p class="note" style="margin-top:9px" id="quizProg"></p>';
   host.appendChild(c);
+  var legend=el('p','note');
+  legend.style.margin='0 0 10px';
+  legend.innerHTML='오른쪽 <b style="color:#2f5fa8">18/27개</b>는 <b>아직 안 푼 문항 / 전체 문항</b>입니다. 한 문제라도 풀면 바로 줄어들고, 다 풀면 <b style="color:#1f7a4d">0/27개</b>로 바뀝니다.';
+  host.appendChild(legend);
   renderProgressLine();
   var modes=[
     {k:'freshscope',t:'🆕 시험범위 중 안 푼 문항',d:'아직 한 번도 풀지 않은 시험범위 문항만 모아서 (풀면 자동으로 빠집니다)'},
@@ -1054,10 +1078,10 @@ function renderQuizTab(){
   ];
   for(var i=0;i<modes.length;i++){
     var m=modes[i];
-    var n=(m.k==='mock')?25:poolFor({mode:m.k}).length;
+    var cap=(m.k==='mock')?'25문항씩 뽑기':(m.k==='wrong')?'오답 문항':(m.k==='saved')?'저장 문항':'남은/전체';
     var d=el('div','modecard');
     d.innerHTML='<b style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span>'+m.t+'</span>'+
-      '<span style="flex:0 0 auto;font-weight:800;font-size:12px;color:'+(n?'#2f5fa8':'#9aa8bd')+'">'+n+'문항</span></b><span>'+m.d+'</span>';
+      '<span class="mc"><b data-mcount="'+m.k+'" style="color:'+(modeStat(m.k).total?'#2f5fa8':'#9aa8bd')+'">'+modeCountText(m.k)+'</b><em>'+cap+'</em></span></b><span>'+m.d+'</span>';
     d.setAttribute('data-mode',m.k);
     d.onclick=function(){ startQuiz({mode:this.getAttribute('data-mode')}); };
     host.appendChild(d);
@@ -1069,11 +1093,47 @@ function renderQuizTab(){
   for(var j=1;j<=15;j++){
     (function(n){
       var ex=isExCh(n);
-      var b=el('button','f','제'+n+'강'+(ex?'(범위 외)':''));
+      var b=el('button','f');
+      b.innerHTML='제'+n+'강'+(ex?'(범위 외)':'')+' <b class="chc" data-chcount="'+n+'">'+chapCountText(n)+'</b>';
       if(ex) b.style.color='#8b98ab';
       b.onclick=function(){ startQuiz({mode:'chapter',ch:n}); };
       ch.appendChild(b);
     })(j);
+  }
+  var cnote=el('p','note');
+  cnote.style.margin='2px 0 0';
+  cnote.innerHTML='강 이름 옆 숫자도 <b>안 푼 문항 / 전체 문항</b>입니다. 제10강은 시험범위 외라 회색으로 둡니다.';
+  c2.appendChild(cnote);
+  refreshModeCounts();
+}
+/* ---------- 모드별 남은 문항 / 전체 문항 ---------- */
+function pendingCount(pool){ var n=0; for(var i=0;i<pool.length;i++){ if(!solved[pool[i].id]) n++; } return n; }
+function modeStat(k){
+  if(k==='freshscope'){ return {rem:pendingCount(poolFor({mode:'freshscope'})), total:poolFor({mode:'inscope'}).length, kind:'pool'}; }
+  if(k==='mock'){ var pm=poolFor({mode:'mock'}); return {rem:pendingCount(pm), total:pm.length, kind:'mock'}; }
+  if(k==='wrong'||k==='saved'){ return {rem:null, total:poolFor({mode:k}).length, kind:'list'}; }
+  var p=poolFor({mode:k});
+  return {rem:pendingCount(p), total:p.length, kind:'pool'};
+}
+function modeCountText(k){
+  var s=modeStat(k);
+  if(s.kind==='list') return s.total+'개';
+  return s.rem+'/'+s.total+'개';
+}
+function chapStat(ch){ var p=poolFor({mode:'chapter',ch:ch}); return {rem:pendingCount(p), total:p.length}; }
+function chapCountText(ch){ var s=chapStat(ch); return s.rem+'/'+s.total+'개'; }
+function refreshModeCounts(){
+  var i, ns=document.querySelectorAll('[data-mcount]');
+  for(i=0;i<ns.length;i++){
+    var k=ns[i].getAttribute('data-mcount'), s=modeStat(k);
+    ns[i].textContent=(s.kind==='list')?(s.total+'개'):(s.rem+'/'+s.total+'개');
+    ns[i].style.color=(s.kind==='list')?(s.total?'#2f5fa8':'#9aa8bd'):(s.rem?'#2f5fa8':'#1f7a4d');
+  }
+  var cs=document.querySelectorAll('[data-chcount]');
+  for(i=0;i<cs.length;i++){
+    var ch=parseInt(cs[i].getAttribute('data-chcount'),10), st=chapStat(ch);
+    cs[i].textContent=st.rem+'/'+st.total+'개';
+    cs[i].style.color=st.rem?'#2f5fa8':'#1f7a4d';
   }
 }
 function renderKPIsOnly(){
