@@ -557,7 +557,7 @@ function setupAutoPopup(){
 function clearAutoPopup(){ if(autoTimer){ clearInterval(autoTimer); autoTimer=null; } }
 
 /* ---------- past questions ---------- */
-var pf={kw:'',type:'all',year:'all',rep:false,inscope:false,warn:false,ex:false,key:false,unsolved:false};
+var pf={kw:'',type:'all',year:'all',rep:false,inscope:true,warn:false,ex:false,cout:false,key:false,unsolved:false};
 function renderPast(){
   var host=document.getElementById('view-past'); host.innerHTML='';
   var card=el('div','card');
@@ -572,7 +572,9 @@ function renderPast(){
    '<div class="filters" id="pfYear"></div>'+
    '<div class="filters" id="pfMore">'+
      '<button class="f" id="fIn">시험 범위(1~9·11~15강)만</button>'+
+     '<button class="f" id="fAllScope">전체(범위 외 포함)</button>'+
      '<button class="f" id="fEx">10강(범위 외)만</button>'+
+     '<button class="f" id="fCout">구교재(범위 외)만</button>'+
      '<button class="f" id="fWarn">⚠ 변경 주의만</button>'+
      '<button class="f" id="fKey">🔥 시험유력만</button>'+
      '<button class="f" id="fRep">반복·중복 출제만</button>'+
@@ -600,17 +602,29 @@ function renderPast(){
     b.className='f on'; renderPastList();
   });
   var fr=document.getElementById('fRep'), fIn=document.getElementById('fIn'), fW=document.getElementById('fWarn'), fEx=document.getElementById('fEx'), fK=document.getElementById('fKey'), fN=document.getElementById('fNew');
+  var fAllS=document.getElementById('fAllScope'), fCout=document.getElementById('fCout');
+  function paintScope(){
+    fIn.className='f'+(pf.inscope?' on':'');
+    if(fAllS) fAllS.className='f'+((!pf.inscope&&!pf.ex&&!pf.cout)?' on':'');
+    if(fEx) fEx.className='f'+(pf.ex?' on':'');
+    if(fCout) fCout.className='f'+(pf.cout?' on':'');
+  }
+  function setScope(mode){
+    pf.inscope=(mode==='in'); pf.ex=(mode==='out10'); pf.cout=(mode==='out');
+    paintScope(); renderPastList();
+  }
   fr.onclick=function(){ pf.rep=!pf.rep; this.className='f'+(pf.rep?' on':''); renderPastList(); };
-  fIn.onclick=function(){ pf.inscope=!pf.inscope; if(pf.inscope) pf.ex=false; this.className='f'+(pf.inscope?' on':''); if(fEx) fEx.className='f'+(pf.ex?' on':''); renderPastList(); };
-  if(fEx) fEx.onclick=function(){ pf.ex=!pf.ex; if(pf.ex) pf.inscope=false; this.className='f'+(pf.ex?' on':''); if(fIn) fIn.className='f'+(pf.inscope?' on':''); renderPastList(); };
+  fIn.onclick=function(){ setScope('in'); };
+  if(fAllS) fAllS.onclick=function(){ setScope('all'); };
+  if(fEx) fEx.onclick=function(){ setScope('out10'); };
+  if(fCout) fCout.onclick=function(){ setScope('out'); };
   fW.onclick=function(){ pf.warn=!pf.warn; this.className='f'+(pf.warn?' on':''); renderPastList(); };
   if(fK) fK.onclick=function(){ pf.key=!pf.key; this.className='f'+(pf.key?' on':''); renderPastList(); };
   if(fN) fN.onclick=function(){ pf.unsolved=!pf.unsolved; this.className='f'+(pf.unsolved?' on':''); renderPastList(); };
   if(pf.key && fK) fK.className='f on';
   if(pf.unsolved && fN) fN.className='f on';
   if(pf.rep) fr.className='f on';
-  if(pf.inscope) fIn.className='f on';
-  if(pf.ex && fEx) fEx.className='f on';
+  paintScope();
   if(pf.warn) fW.className='f on';
   var list=el('div'); list.id='pastList'; host.appendChild(list);
   renderPastList();
@@ -622,6 +636,7 @@ function matchPast(q){
   if(pf.key && !q.key) return false;
   if(pf.inscope && !inScope(q)) return false;
   if(pf.ex && q.scope!=='out10') return false;
+  if(pf.cout && q.scope!=='out') return false;
   if(pf.warn && !(q.warn&&q.warn.length&&inScope(q))) return false;
   if(pf.unsolved && solved[q.id]) return false;
   if(pf.kw){
@@ -636,6 +651,7 @@ function pastFilterLabel(){
   if(pf.year!=='all') p.push(pf.year+'-2');
   if(pf.inscope) p.push('시험범위만');
   if(pf.ex) p.push('제10강(범위 외)만');
+  if(pf.cout) p.push('구교재(범위 외)만');
   if(pf.warn) p.push('변경 주의');
   if(pf.key) p.push('시험유력');
   if(pf.rep) p.push('반복 출제');
