@@ -75,6 +75,10 @@ a.btn.ghost{background:#eef3fb;color:var(--navy)}
 .b.w{background:#fdf1e3;color:#a3520f;border-color:#f3d6b5;font-weight:700}
 .b.x{background:#f1f3f7;color:#5b6b85;border-color:#dbe1ea;font-weight:700}
 .b.xs{background:#fff;color:#8b98ab;border-color:#e3e8f0}
+.b.cnt{background:#fff;color:#a3520f;border-color:#eccdad;font-weight:800}
+.b.cnt.hi{background:#c2571a;color:#fff;border-color:#c2571a}
+.b.fix{background:var(--greenbg);color:var(--green);border-color:#cfe9da;font-weight:700}
+.b.un{background:#f2f5f9;color:#7b8794;border-color:#e2e8f0}
 .exnote{font-size:11.8px;line-height:1.6;background:#f4f6fa;border-left:3px solid #9aa8bd;padding:8px 10px;border-radius:0 8px 8px 0;margin:8px 0 2px;color:#4a5768}
 .qbody{display:none;margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
 .qitem.open .qbody{display:block}
@@ -313,6 +317,19 @@ function scopeBadge(q){
 function byId(id){ for(var i=0;i<Q.length;i++) if(Q[i].id===id) return Q[i]; return null; }
 function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 function wrongIds(){ var out=[]; for(var k in wrong){ if(byId(k)) out.push(k); } return out; }
+/* 한 번이라도 틀렸다가 나중에 다시 맞힌 문항인지 (누적 기록은 지우지 않음) */
+function wrongFixed(id){ var w=wrong[id]; return !!(w && w.okts && w.okts>(w.ts||0)); }
+/* 많이 틀린 순 → 동률이면 최근 오답 순 */
+function wrongSorted(){
+  var ids=wrongIds();
+  ids.sort(function(a,b){
+    var A=wrong[a]||{}, B=wrong[b]||{};
+    return ((B.n||0)-(A.n||0)) || ((B.ts||0)-(A.ts||0));
+  });
+  return ids;
+}
+var wrongView='all';   /* all: 틀렸던 모든 문제(누적) / open: 아직 못 맞힌 것만 */
+function fmtMD(ts){ var d=new Date(ts); return (d.getMonth()+1)+'/'+d.getDate(); }
 var SOLVED_KEY='knou_law_solved_v1';
 var solved=store.get(SOLVED_KEY,{});            // id -> {n:시도, ok:정답, ts:시간}
 function saveSolved(){ store.set(SOLVED_KEY,solved); }
@@ -842,7 +859,7 @@ function poolFor(opts){
   }
   if(opts.mode==='chapter'){ for(var i=0;i<Q.length;i++) if(Q[i].nch===opts.ch) pool.push(Q[i]); }
   else if(opts.mode==='chapterExp'){ for(var j=0;j<Q.length;j++) if(Q[j].nch===opts.ch && Q[j].type==='예상') pool.push(Q[j]); }
-  else if(opts.mode==='wrong'){ var ids=wrongIds(); for(var k=0;k<ids.length;k++){ var w=byId(ids[k]); if(w) pool.push(w); } }
+  else if(opts.mode==='wrong'){ var ids=wrongSorted(); for(var k=0;k<ids.length;k++){ var w=byId(ids[k]); if(w) pool.push(w); } }
   else if(opts.mode==='rep'){ for(var m=0;m<Q.length;m++) if(Q[m].rep && inScope(Q[m])) pool.push(Q[m]); }
   else if(opts.mode==='inscope'){ for(var s=0;s<Q.length;s++) if(inScope(Q[s])) pool.push(Q[s]); }
   else if(opts.mode==='warn'){ for(var w2=0;w2<Q.length;w2++) if(Q[w2].warn&&Q[w2].warn.length&&inScope(Q[w2])) pool.push(Q[w2]); }
@@ -879,7 +896,8 @@ function startQuiz(opts){
   var pool=poolFor(opts);
   if(!pool.length){ openModal('알림', '<div class="empty">풀 수 있는 문항이 없습니다.<br>다른 모드를 선택해 주세요.</div>', ''); return; }
   var units=unitsOf(pool);
-  if(opts.order!=='seq') units=shuffle(units);
+  /* 오답 모드는 많이 틀린 순서를 그대로 유지한다(섞지 않음) */
+  if(opts.order!=='seq' && opts.mode!=='wrong') units=shuffle(units);
   var flat=[], lim=opts.limit||0;
   for(var u=0;u<units.length;u++){
     if(lim && flat.length && flat.length+units[u].length>lim) break;
@@ -983,8 +1001,8 @@ function onPick(e){
   revealAnswer(q, pick, ok);
   stats.solved++; if(ok) stats.correct++; saveStats();
   var sv=solved[q.id]||{n:0,ok:0}; sv.n++; if(ok) sv.ok=(sv.ok||0)+1; sv.ts=Date.now(); solved[q.id]=sv; saveSolved();
-  if(ok){ if(wrong[q.id]){ delete wrong[q.id]; saveWrong(); } }
-  else { var w=wrong[q.id]||{n:0}; w.n++; w.ts=Date.now(); wrong[q.id]=w; saveWrong(); }
+  if(ok){ if(wrong[q.id]){ wrong[q.id].okts=Date.now(); saveWrong(); } }
+  else { var w=wrong[q.id]||{n:0}; w.n=(w.n||0)+1; w.ts=Date.now(); w.okts=0; wrong[q.id]=w; saveWrong(); }
   var log=[]; for(var i=0;i<quiz.log.length;i++) if(quiz.log[i].id!==q.id) log.push(quiz.log[i]);
   log.push({id:q.id, ok:ok, pick:pick}); quiz.log=log;
   if(ok) quiz.correct++;
@@ -1090,7 +1108,7 @@ function renderQuizTab(){
     {k:'saved',t:'⭐ 저장한 문제',d:'퀴즈·기출에서 ☆로 저장해 둔 문항 ('+savedCount()+'개)'},
     {k:'expected',t:'강의록 예상문제',d:'강의록·시험유력 기반 4지선다 '+META.expected+'문항(신규 유력 '+META.keyCount+'문항 포함)'},
     {k:'mock',t:'모의고사 25문항',d:'시험 범위 기출에서 무작위 25문항 · 실전처럼 연속 풀기'},
-    {k:'wrong',t:'오답만 다시 풀기',d:'오답노트에 저장된 문항 ('+wrongIds().length+'개)'}
+    {k:'wrong',t:'오답만 다시 풀기',d:'한 번이라도 틀렸던 문항 전부를 <b>많이 틀린 순</b>으로 ('+wrongIds().length+'개) — 맞힌 뒤에도 남습니다'}
   ];
   for(var i=0;i<modes.length;i++){
     var m=modes[i];
@@ -1172,28 +1190,59 @@ function renderProgressLine(){
 /* ---------- wrong notes ---------- */
 function renderWrong(){
   var host=document.getElementById('view-wrong'); host.innerHTML='';
-  var ids=wrongIds();
+  var all=wrongSorted();
+  var openN=0, i;
+  for(i=0;i<all.length;i++) if(!wrongFixed(all[i])) openN++;
+  var ids=[];
+  for(i=0;i<all.length;i++){ if(wrongView==='open' && wrongFixed(all[i])) continue; ids.push(all[i]); }
   var c=el('div','card');
-  c.innerHTML='<h2 class="sec" style="margin-top:0">오답노트 <small>'+ids.length+'문항</small></h2>'+
-    '<p class="note">틀린 문항은 이 기기에 자동 저장됩니다(브라우저 저장소). 맞히면 목록에서 빠집니다.</p>';
+  c.innerHTML='<h2 class="sec" style="margin-top:0">오답노트 <small>'+all.length+'문항</small></h2>'+
+    '<p class="note">한 번이라도 틀린 문항은 <b>나중에 다시 맞혀도 지워지지 않고</b> 이 기기에 계속 쌓입니다(많이 틀린 순). 지우려면 문항의 <b>삭제</b>나 <b>전체 삭제</b>를 직접 누르세요.</p>';
   var row=el('div','row'); row.style.marginTop='10px';
-  var b1=el('button','btn mini','오답만 다시 풀기'); b1.onclick=function(){ startQuiz({mode:'wrong'}); };
-  var b2=el('button','btn ghost mini','전체 삭제'); b2.onclick=function(){ if(confirm('오답노트를 모두 지울까요?')){ wrong={}; saveWrong(); renderWrong(); } };
+  var b1=el('button','btn mini','오답만 다시 풀기 ('+all.length+')'); b1.onclick=function(){ startQuiz({mode:'wrong'}); };
+  var b2=el('button','btn ghost mini','전체 삭제');
+  b2.onclick=function(){ if(confirm('오답노트를 모두 지울까요?\n(누적 오답 기록과 횟수가 지워집니다)')){ wrong={}; saveWrong(); renderWrong(); } };
   row.appendChild(b1); row.appendChild(b2); c.appendChild(row);
+  var chips=el('div','filters');
+  var opts=[['all','틀렸던 모든 문제 '+all.length],['open','아직 못 맞힌 것만 '+openN]];
+  for(i=0;i<opts.length;i++){
+    (function(key,label){
+      var b=el('button','f'+(wrongView===key?' on':''),label);
+      b.onclick=function(){ wrongView=key; renderWrong(); };
+      chips.appendChild(b);
+    })(opts[i][0],opts[i][1]);
+  }
+  c.appendChild(chips);
   host.appendChild(c);
-  if(!ids.length){ host.appendChild(el('div','card empty','아직 저장된 오답이 없습니다.<br>퀴즈를 풀면 틀린 문항이 여기에 쌓입니다.')); return; }
+  if(!ids.length){
+    host.appendChild(el('div','card empty', all.length?
+      '아직 못 맞힌 오답이 없습니다. 틀렸던 문제를 모두 다시 맞혔어요 👏<br><b>「틀렸던 모든 문제」</b>를 누르면 지난 오답을 다시 볼 수 있습니다.' :
+      '아직 저장된 오답이 없습니다.<br>퀴즈를 풀면 틀린 문항이 여기에 쌓입니다.'));
+    return;
+  }
   var list=el('div','card');
-  ids.sort(function(a,b){ return (wrong[b].ts||0)-(wrong[a].ts||0); });
-  for(var i=0;i<ids.length;i++){
+  for(i=0;i<ids.length;i++){
     var q=byId(ids[i]); if(!q) continue;
+    var w=wrong[q.id]||{n:1};
+    var fixed=wrongFixed(q.id);
     var it=el('div','wrongitem');
     var t=el('div','t');
-    t.innerHTML='<b>'+esc(q.stem.slice(0,80))+(q.stem.length>80?'…':'')+'</b><div class="c">'+q.type+(q.chLabel?' · '+q.chLabel:' · 시험범위 외(구교재)')+' · 정답 '+ansText(q)+' · 틀린 횟수 '+wrong[q.id].n+'회</div>';
+    t.innerHTML='<div class="badges" style="margin:0 0 5px">'+
+      '<span class="b cnt'+(w.n>=2?' hi':'')+'">'+w.n+'회 오답</span>'+
+      (fixed?'<span class="b fix">다시 맞힘 ✓</span>':'<span class="b un">아직 못 맞힘</span>')+'</div>'+
+      '<b>'+esc(q.stem.slice(0,80))+(q.stem.length>80?'…':'')+'</b>'+
+      '<div class="c">'+q.type+(q.chLabel?' · '+q.chLabel:' · 시험범위 외(구교재)')+' · 정답 '+ansText(q)+(w.ts?' · 마지막 오답 '+fmtMD(w.ts):'')+'</div>';
     it.appendChild(t);
+    var btns=el('div'); btns.style.display='flex'; btns.style.flexDirection='column'; btns.style.gap='6px';
     var b=el('button','btn ghost mini','풀기');
     b.onclick=function(){ startQuiz({mode:'one',ids:[this.getAttribute('data-id')]}); };
     b.setAttribute('data-id',q.id);
-    it.appendChild(b);
+    btns.appendChild(b);
+    var d=el('button','btn ghost mini','삭제');
+    d.setAttribute('data-id',q.id);
+    d.onclick=function(){ if(confirm('이 문항을 오답노트에서 지울까요?')){ delete wrong[this.getAttribute('data-id')]; saveWrong(); renderWrong(); } };
+    btns.appendChild(d);
+    it.appendChild(btns);
     list.appendChild(it);
   }
   host.appendChild(list);
@@ -1223,6 +1272,13 @@ function renderInfo(){
   '<li style="font-size:12.2px;line-height:1.7">정리하며 바로잡은 것 : 형법 제41조 형벌은 7가지가 아니라 <b>9가지</b>(자격상실 포함) · 15강 목차에 <b>스토킹</b> 영역 누락 보완 · 공중접객업자 책임 근거는 민법이 아니라 <b>상법 제152·153조</b></li>'+
   '</ul>';
   host.appendChild(ck);
+  var cw=el('div','card'); cw.style.borderColor='#2f5fa8';
+  cw.innerHTML='<h2 class="sec" style="margin-top:0">📝 2026-12-05 업데이트 — 오답노트 누적·다빈도 정렬</h2>'+
+  '<ul style="padding-left:17px;margin:8px 0 0">'+
+  '<li style="font-size:12.2px;line-height:1.7">한 번 틀린 문항은 <b>나중에 다시 맞혀도 오답노트에서 지워지지 않습니다</b>. 누적 횟수가 남고, 다시 맞힌 문항에는 <b>다시 맞힘 ✓</b> 표지만 붙습니다</li>'+
+  '<li style="font-size:12.2px;line-height:1.7">오답노트·‘오답만 다시 풀기’는 <b>많이 틀린 순</b>(같으면 최근 오답 순) — <b>N회 오답</b> 배지, 2회 이상은 주황색 강조</li>'+
+  '<li style="font-size:12.2px;line-height:1.7"><b>틀렸던 모든 문제 / 아직 못 맞힌 것만</b> 전환 버튼, 문항별 <b>삭제</b>·전체 삭제는 직접 누를 때만 지워집니다</li></ul>';
+  host.appendChild(cw);
   var cq=el('div','card'); cq.style.borderColor='#2f5fa8';
   cq.innerHTML='<h2 class="sec" style="margin-top:0">📌 2026-12-04 업데이트 — 연결 문제·저장·필터 전체 풀기</h2>'+
   '<ul style="padding-left:17px;margin:8px 0 0">'+

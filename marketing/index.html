@@ -123,6 +123,10 @@ h2.sec small{font-weight:500;color:var(--sub);font-size:11.5px}
 .qrow .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .empty{text-align:center;color:var(--sub);font-size:12.5px;padding:26px 10px;line-height:1.8}
 .badge{font-size:10px;padding:2px 7px;border-radius:6px;background:var(--mint);color:var(--deep2);font-weight:700;white-space:nowrap}
+.badge.cnt{background:#fff;color:#a3520f;border:1px solid #eccdad;font-weight:800}
+.badge.cnt.hi{background:#c2571a;color:#fff;border-color:#c2571a}
+.badge.fix{background:var(--mint);color:var(--deep2)}
+.badge.un{background:#f2f5f9;color:#7b8794}
 .badge.set{background:#eef3fb;color:#2f5fa8}
 .badge.star{background:#fff7e2;color:#a86a08}
 .grid{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin:10px 0 4px}
@@ -167,8 +171,20 @@ var ALLQ = [];
 CH.forEach(function(c){ (c.questions||[]).forEach(function(q){ q.ch = c.n; q.cht = c.title; QMAP[q.id]=q; ALLQ.push(q); }); });
 
 var KEY = 'mkt_quiz_v2';
-var S = {ans:{}, book:{}, exam:[]};
-try{ var raw = localStorage.getItem(KEY); if(raw){ var o=JSON.parse(raw); if(o&&typeof o==='object'){ S.ans=o.ans||{}; S.book=o.book||{}; S.exam=o.exam||[]; } } }catch(e){}
+var S = {ans:{}, book:{}, exam:[], wcnt:{}, wts:{}, okts:{}, wsel:{}};
+try{ var raw = localStorage.getItem(KEY); if(raw){ var o=JSON.parse(raw); if(o&&typeof o==='object'){
+  S.ans=o.ans||{}; S.book=o.book||{}; S.exam=o.exam||[]; S.wcnt=o.wcnt||{}; S.wts=o.wts||{}; S.okts=o.okts||{}; S.wsel=o.wsel||{}; S.mig=o.mig||0;
+} } }catch(e){}
+/* 기존 저장분(오답 풀이만 있고 누적 횟수가 없던 기록)을 한 번만 옮겨 담는다 */
+(function migrateWrong(){
+  if(S.mig===1) return;
+  Object.keys(S.ans).forEach(function(id){
+    var a=S.ans[id];
+    if(a && !a.ok && !S.wcnt[id]){ S.wcnt[id]=1; S.wts[id]=a.ts||Date.now(); if(typeof a.sel==='number') S.wsel[id]=a.sel; }
+  });
+  S.mig=1;
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+})();
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 
 var view = document.getElementById('view');
@@ -198,7 +214,30 @@ function remText(n){
   return (st.total-st.done)+'/'+st.total+'개';
 }
 function booked(){ return ALLQ.filter(function(q){ return isBooked(q.id); }); }
-function wrongs(){ return ALLQ.filter(function(q){ var a=S.ans[q.id]; return a && !a.ok; }); }
+function wrongs(){ return allWrongs(); }
+/* 누적 오답 기록 — 한 번이라도 틀린 문항을 많이 틀린 순(동률은 최근)으로 */
+function allWrongs(){
+  var list = ALLQ.filter(function(q){ return (S.wcnt[q.id]||0) > 0; });
+  list.sort(function(a,b){
+    return ((S.wcnt[b.id]||0)-(S.wcnt[a.id]||0)) || ((S.wts[b.id]||0)-(S.wts[a.id]||0));
+  });
+  return list;
+}
+function isFixed(q){ return (S.okts[q.id]||0) > (S.wts[q.id]||0); }
+function openWrongs(){ return allWrongs().filter(function(q){ return !isFixed(q); }); }
+function wrongCount(id){ return S.wcnt[id]||0; }
+/* 각 회 응답을 기록: 틀리면 누적 횟수 +1, 맞힐면 과거 오답이 있을 때만 ‘다시 맞힘’ 표시 (기록은 지우지 않음) */
+function recordAns(id, sel, ok){
+  S.ans[id] = {sel:sel, ok:ok, ts:Date.now()};
+  if(ok){
+    if(S.wcnt[id]) S.okts[id]=Date.now();
+  } else {
+    S.wcnt[id]=(S.wcnt[id]||0)+1;
+    S.wts[id]=Date.now();
+    S.okts[id]=0;
+    S.wsel[id]=sel;
+  }
+}
 function kpis(){
   var t=statOf(null);
   return '<div class="kpis">'+
@@ -362,13 +401,13 @@ function renderQuiz(){
   if(run) paintRunner();
 }
 
-function startQuiz(ids, ch, title){
+function startQuiz(ids, ch, title, opts){
   if(!ids || !ids.length){ alert('해당 조건의 문항이 없습니다.'); return; }
-  if(quizOpen()){ requestExit(function(){ startQuizNow(ids, ch, title); }); return; }
-  startQuizNow(ids, ch, title);
+  if(quizOpen()){ requestExit(function(){ startQuizNow(ids, ch, title, opts); }); return; }
+  startQuizNow(ids, ch, title, opts);
 }
-function startQuizNow(ids, ch, title){
-  run = {ids: ids.slice(), ch: ch, title: title||'', i:0, answeredCount:0};
+function startQuizNow(ids, ch, title, opts){
+  run = {ids: ids.slice(), ch: ch, title: title||'', i:0, answeredCount:0, retry:!!(opts&&opts.retry), res:{}};
   if(ch){ try{ localStorage.setItem('mkt_last_ch', String(ch)); }catch(e){} }
   tab='quiz'; syncTabs(); renderQuiz(); armHistory();
   window.scrollTo(0,0);
@@ -380,7 +419,7 @@ function paintRunner(){
   var total = run.ids.length;
   if(run.i >= total){
     var ok=0, answered=0;
-    run.ids.forEach(function(id){ var a=S.ans[id]; if(a){ answered++; if(a.ok) ok++; } });
+    run.ids.forEach(function(id){ var a = run.retry ? run.res[id] : S.ans[id]; if(a){ answered++; if(a.ok) ok++; } });
     el.innerHTML = '<div class="card"><div class="score"><b>'+ok+' / '+total+'</b>'+
       '<div><span>정답률 '+pct(ok,total)+'% · 응답 '+answered+'문항 · 미응답 '+(total-answered)+'문항</span></div></div>'+
       '<div class="row" style="justify-content:center;margin-top:12px">'+
@@ -391,7 +430,7 @@ function paintRunner(){
     return;
   }
   var q = qOf(run.ids[run.i]);
-  var rec = S.ans[q.id];
+  var rec = run.retry ? (run.res[q.id]||null) : S.ans[q.id];
   var opts = q.opts.map(function(o, idx){
     var cls='opt';
     if(rec){ if(idx===q.ans) cls+=' ok'; else if(idx===rec.sel) cls+=' no'; }
@@ -428,9 +467,11 @@ function paintRunner(){
 
 function pick(i){
   var q = qOf(run.ids[run.i]);
-  if(S.ans[q.id]) return;
+  var prev = run.retry ? run.res[q.id] : S.ans[q.id];
+  if(prev) return;
   var ok = (i===q.ans);
-  S.ans[q.id] = {sel:i, ok:ok, ts:Date.now()};
+  recordAns(q.id, i, ok);
+  if(run.retry) run.res[q.id] = {sel:i, ok:ok, ts:Date.now()};
   run.answeredCount = (run.answeredCount||0)+1;
   save(); paintRunner(); refreshChips();
 }
@@ -481,7 +522,7 @@ function paintExam(){
     var res = exam.ids.map(function(id){
       var q=qOf(id), mine=exam.sel[id], good=(mine===q.ans);
       if(good) ok++;
-      if(mine!=null) S.ans[id]={sel:mine, ok:good, ts:Date.now()};
+      if(mine!=null) recordAns(id, mine, good);
       return {q:q, mine:mine, ok:good};
     });
     save();
@@ -548,28 +589,43 @@ function renderSaved(){
     '<div class="row" style="margin-top:10px"><button class="btn" data-act="quiz-saved" '+(list.length?'':'disabled')+'>저장한 문제 전체 풀기 ('+list.length+'문항)</button></div></div>'+
     (list.length? list.map(function(q){ return qRow(q); }).join('') : '<div class="card"><div class="empty">저장한 문제가 없습니다.<br>문제를 풀다가 <b>☆ 저장</b>을 눌러 보세요.</div></div>');
 }
+var wrongMode='all';   /* all: 틀렸던 모든 문제(누적) / open: 아직 못 맞힌 것만 */
 function renderWrong(){
-  var items = wrongs();
+  var items = allWrongs();
+  var openN = 0; items.forEach(function(q){ if(!isFixed(q)) openN++; });
   var html = '<h2 class="sec">오답노트 <small>'+items.length+'문항</small></h2>';
   if(!items.length){
     view.innerHTML = html+'<div class="card"><div class="empty">아직 틀린 문항이 없습니다.<br>예상문제나 모의고사를 풀면 틀린 문항이 여기에 모입니다.</div></div>'; return;
   }
-  html += '<div class="row" style="margin-bottom:10px"><button class="btn" data-act="quiz-wrong">틀린 문항만 다시 풀기 ('+items.length+')</button>'+
-    '<button class="btn ghost" data-act="clear-wrong">오답노트 비우기</button></div>';
-  html += '<div class="chchips">'+['전체'].concat(CH.map(function(c){return c.n+'강';})).map(function(lbl,i){
+  html += '<div class="card"><div class="note">한 번이라도 틀린 문항은 <b>나중에 다시 맞혀도 지워지지 않고</b> 이 기기에 계속 쌓입니다(많이 틀린 순). 지우려면 문항의 <b>삭제</b>나 <b>오답노트 비우기</b>를 직접 누르세요.</div>'+
+    '<div class="row" style="margin-top:10px"><button class="btn" data-act="quiz-wrong">틀린 문항만 다시 풀기 ('+items.length+')</button>'+
+    '<button class="btn ghost" data-act="clear-wrong">오답노트 비우기</button></div>'+
+    '<div class="chchips" id="wstat" style="margin-top:10px">'+
+      '<button class="chip'+(wrongMode==='all'?' on':'')+'" data-act="wrong-status" data-st="all">틀렸던 모든 문제 '+items.length+'</button>'+
+      '<button class="chip'+(wrongMode==='open'?' on':'')+'" data-act="wrong-status" data-st="open">아직 못 맞힌 것만 '+openN+'</button>'+
+    '</div></div>';
+  html += '<div class="chchips" id="wchips">'+['전체'].concat(CH.map(function(c){return c.n+'강';})).map(function(lbl,i){
     return '<button class="chip'+(i===0?' on':'')+'" data-act="wrong-filter" data-ch="'+(i===0?'all':CH[i-1].n)+'">'+lbl+'</button>';
   }).join('')+'</div><div id="wronglist">'+wrongListHTML(items,null)+'</div>';
   view.innerHTML = html;
 }
 function wrongListHTML(items, chFilter){
-  var list = chFilter? items.filter(function(q){ return q.ch===chFilter; }) : items;
-  if(!list.length) return '<div class="card"><div class="empty">이 단원의 오답이 없습니다.</div></div>';
+  var list = chFilter? items.filter(function(q){ return q.ch===chFilter; }) : items.slice();
+  if(wrongMode==='open') list = list.filter(function(q){ return !isFixed(q); });
+  if(!list.length) return '<div class="card"><div class="empty">'+(wrongMode==='open'?'아직 못 맞힌 오답이 없습니다. 틀렸던 문제를 모두 다시 맞혔어요 👏<br>「틀렸던 모든 문제」를 누르면 지난 오답을 다시 볼 수 있습니다.':'이 단원의 오답이 없습니다.')+'</div></div>';
   return list.map(function(q){
-    var a=S.ans[q.id];
-    return '<div class="wrongitem"><div class="q"><span class="badge" style="margin-right:6px">'+q.ch+'강</span>'+esc(q.q)+'</div>'+
-      '<div class="mine">내 답 · '+letter(a.sel)+' '+esc(q.opts[a.sel]||'')+'</div>'+
+    var n = S.wcnt[q.id]||1, fixed = isFixed(q);
+    var sel = (typeof S.wsel[q.id]==='number') ? S.wsel[q.id] : ((S.ans[q.id]&&typeof S.ans[q.id].sel==='number') ? S.ans[q.id].sel : null);
+    return '<div class="wrongitem"><div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">'+
+        '<span class="badge cnt'+(n>=2?' hi':'')+'">'+n+'회 오답</span>'+
+        (fixed?'<span class="badge fix">다시 맞힘 ✓</span>':'<span class="badge un">아직 못 맞힘</span>')+'</div>'+
+      '<div class="q"><span class="badge" style="margin-right:6px">'+q.ch+'강</span>'+esc(q.q)+'</div>'+
+      (sel!=null? '<div class="mine">내가 틀린 답 · '+letter(sel)+' '+esc(q.opts[sel]||'')+'</div>':'')+
       '<div class="right">정답 · '+letter(q.ans)+' '+esc(q.opts[q.ans])+'</div>'+
-      '<div class="exp">'+q.exp+'</div></div>';
+      '<div class="exp">'+q.exp+'</div>'+
+      '<div style="display:flex;gap:6px;margin-top:8px">'+
+        '<button class="btn mini ghost" data-act="one" data-id="'+q.id+'">이 문제 풀기</button>'+
+        '<button class="btn mini ghost" data-act="del-wrong" data-id="'+q.id+'">삭제</button></div></div>';
   }).join('');
 }
 
@@ -625,13 +681,13 @@ document.addEventListener('click', function(e){
   if(act==='quiz-random'){ startQuiz(shuffleKeepSets(ALLQ).slice(0,20).map(function(q){return q.id;}), null, '랜덤 20'); return; }
   if(act==='quiz-unsolved'){ var u=unsolved(); startQuiz(shuffleKeepSets(u).map(function(q){return q.id;}), null, '안 푼 문제'); return; }
   if(act==='quiz-saved'){ var b=booked(); startQuiz(shuffleKeepSets(b).map(function(q){return q.id;}), null, '저장한 문제'); return; }
-  if(act==='quiz-wrong'){ startQuiz(shuffleKeepSets(wrongs()).map(function(q){return q.id;}), null, '오답 복습'); return; }
+  if(act==='quiz-wrong'){ var wl=wrongs(); startQuiz(wl.map(function(q){return q.id;}), null, '오답 복습 ('+wl.length+')', {retry:true}); return; }
   if(act==='one'){ startQuiz([t.getAttribute('data-id')], null, '한 문제'); return; }
   if(act==='pick'){ pick(Number(t.getAttribute('data-i'))); return; }
   if(act==='prev'){ if(run.i>0){ run.i--; paintRunner(); } return; }
   if(act==='next'){ if(run.i<run.ids.length-1){ run.i++; paintRunner(); } else { run.i++; paintRunner(); } return; }
   if(act==='goto'){ run.i=Number(t.getAttribute('data-i')); paintRunner(); return; }
-  if(act==='quiz-restart'){ var ids=run.ids.slice(); startQuiz(ids, run.ch, run.title); return; }
+  if(act==='quiz-restart'){ var ids=run.ids.slice(); startQuiz(ids, run.ch, run.title, {retry:run.retry}); return; }
   if(act==='close-quiz'){
     requestExit(function(){ run=null; exam=null; tab='quiz'; render(); });
     return;
@@ -647,16 +703,25 @@ document.addEventListener('click', function(e){
   if(act==='exam-prev'){ if(exam.i>0){ exam.i--; paintExam(); } return; }
   if(act==='exam-next'){ exam.i++; paintExam(); return; }
   if(act==='clear-wrong'){
-    askConfirm('오답노트를 비울까요?', '틀린 문항의 풀이 기록이 삭제됩니다.', '비우기', '취소');
-    pendingExit = function(){ Object.keys(S.ans).forEach(function(k){ if(!S.ans[k].ok) delete S.ans[k]; }); save(); renderWrong(); };
+    askConfirm('오답노트를 비울까요?', '지금까지 쌓인 누적 오답 기록과 횟수가 지워집니다. (실제 풀이 기록은 그대로입니다)', '비우기', '취소');
+    pendingExit = function(){ S.wcnt={}; S.wts={}; S.okts={}; S.wsel={}; save(); renderWrong(); };
     return;
+  }
+  if(act==='del-wrong'){
+    var dw=t.getAttribute('data-id');
+    delete S.wcnt[dw]; delete S.wts[dw]; delete S.okts[dw]; delete S.wsel[dw];
+    save(); renderWrong(); return;
+  }
+  if(act==='wrong-status'){
+    wrongMode = t.getAttribute('data-st')==='open' ? 'open' : 'all';
+    renderWrong(); return;
   }
   if(act==='wrong-filter'){
     var cw=t.getAttribute('data-ch');
-    var chips=document.querySelectorAll('.chchips .chip');
+    var chips=document.querySelectorAll('#wchips .chip');
     for(var k=0;k<chips.length;k++) chips[k].classList.toggle('on', chips[k]===t);
     var box=document.getElementById('wronglist');
-    if(box) box.innerHTML = wrongListHTML(wrongs(), cw==='all'?null:Number(cw));
+    if(box) box.innerHTML = wrongListHTML(allWrongs(), cw==='all'?null:Number(cw));
     return;
   }
 });
